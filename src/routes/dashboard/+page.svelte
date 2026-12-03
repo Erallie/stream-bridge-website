@@ -36,6 +36,7 @@
 		discord_receive_enabled: boolean;
 		youtube_live_notifications: boolean;
 		relay_bot_messages?: boolean;
+		relay_webhook_messages?: boolean;
 		runtime_status: {
 			ssn: string;
 			direct_platforms: string[];
@@ -91,6 +92,8 @@
 	let channelsByGuild = $state<Record<string, DiscordChannel[]>>({});
 	let botRelayByGuild = $state<Record<string, boolean>>({});
 	let botRelayDraft = $state<Record<string, boolean>>({});
+	let webhookRelayByGuild = $state<Record<string, boolean>>({});
+	let webhookRelayDraft = $state<Record<string, boolean>>({});
 
 	function providerName(provider: string): string {
 		if (provider === 'google') {
@@ -193,9 +196,12 @@
 					workspaces = workspaceResult.value.workspaces;
 					botRelayByGuild = {};
 					botRelayDraft = {};
+					webhookRelayByGuild = {};
+					webhookRelayDraft = {};
 					for (const item of workspaces) {
 						if (item.discord_guild_id) {
 							botRelayByGuild[item.discord_guild_id] = item.relay_bot_messages ?? false;
+							webhookRelayByGuild[item.discord_guild_id] = item.relay_webhook_messages ?? false;
 						}
 					}
 					try {
@@ -252,11 +258,18 @@
 		if (!guildId || channelsByGuild[guildId]) {
 			return;
 		}
-		const data = await request<{ channels: DiscordChannel[]; relay_bot_messages?: boolean }>(
+		const data = await request<{
+			channels: DiscordChannel[];
+			relay_bot_messages?: boolean;
+			relay_webhook_messages?: boolean;
+		}>(
 			`/dashboard/api/discord/guilds/${guildId}/channels`
 		);
 		if (data.relay_bot_messages !== undefined) {
 			botRelayByGuild[guildId] = data.relay_bot_messages;
+		}
+		if (data.relay_webhook_messages !== undefined) {
+			webhookRelayByGuild[guildId] = data.relay_webhook_messages;
 		}
 		channelsByGuild = {
 			...channelsByGuild,
@@ -333,14 +346,25 @@
 
 			const guildId = item.discord_guild_id;
 			const relayBots = guildId ? botRelayDraft[guildId] : undefined;
+			const relayWebhooks = guildId ? webhookRelayDraft[guildId] : undefined;
 			await request(`/dashboard/api/workspaces/${item.id}`, {
 				method: 'PATCH',
-				body: JSON.stringify({ ...item, relay_bot_messages: relayBots })
+				body: JSON.stringify({
+					...item,
+					relay_bot_messages: relayBots,
+					relay_webhook_messages: relayWebhooks
+				})
 			});
 			if (guildId && relayBots !== undefined) {
 				botRelayByGuild[guildId] = relayBots;
 				if (botRelayDraft[guildId] === relayBots) {
 					delete botRelayDraft[guildId];
+				}
+			}
+			if (guildId && relayWebhooks !== undefined) {
+				webhookRelayByGuild[guildId] = relayWebhooks;
+				if (webhookRelayDraft[guildId] === relayWebhooks) {
+					delete webhookRelayDraft[guildId];
 				}
 			}
 
@@ -808,6 +832,25 @@
 
 											Relay messages from other bots
 										</label>
+										<label class="check full">
+											<input
+												type="checkbox"
+												checked={webhookRelayDraft[item.discord_guild_id] ??
+													webhookRelayByGuild[item.discord_guild_id] ??
+													false}
+												aria-describedby="webhook-relay-help"
+												onchange={(event) => {
+													if (item.discord_guild_id) {
+														webhookRelayDraft[item.discord_guild_id] = event.currentTarget.checked;
+													}
+												}}
+											/>
+
+											Relay messages from other webhooks
+										</label>
+										<p class="muted full" id="webhook-relay-help">
+											Other chat bridges can create loops if they relay each other's messages.
+										</p>
 									{/if}
 
 									<label class="check full">
