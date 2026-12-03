@@ -650,7 +650,7 @@
 										</button>
 									</div>
 
-									<span class="muted"> Leave blank and save to disconnect SSN. </span>
+									<span class="muted form-note"> Leave blank and save to disconnect SSN. </span>
 								</div>
 
 								<label class="full">
@@ -664,7 +664,7 @@
 										spellcheck="false"
 									/>
 
-									<span class="muted">
+									<span class="muted form-note">
 										Enter platforms routed through SSN, separated by commas. This also helps prevent
 										duplicate reflections. Do not add <code>discord</code>; StreamBridge handles it
 										separately. See the
@@ -742,7 +742,7 @@
 										</label>
 									</div>
 
-									<p class="platform-footnote">
+									<p class="muted form-note">
 										It may take up to five minutes for StreamBridge to detect a new YouTube
 										livestream.
 									</p>
@@ -753,7 +753,7 @@
 
 									<textarea rows="2" bind:value={item.relay_template}></textarea>
 
-									<span class="muted">
+									<span class="muted form-note">
 										Available placeholders include {'{name}'},
 										{'{platform}'}, and {'{message}'}. Leave blank to restore the default.
 									</span>
@@ -798,7 +798,7 @@
 												{/each}
 											</select>
 
-											<span class="muted">
+											<span class="muted form-note">
 												The same text channel or voice-channel side chat is used in both directions.
 											</span>
 										</label>
@@ -832,25 +832,27 @@
 
 											Relay messages from other bots
 										</label>
-										<label class="check full">
-											<input
-												type="checkbox"
-												checked={webhookRelayDraft[item.discord_guild_id] ??
-													webhookRelayByGuild[item.discord_guild_id] ??
-													false}
-												aria-describedby="webhook-relay-help"
-												onchange={(event) => {
-													if (item.discord_guild_id) {
-														webhookRelayDraft[item.discord_guild_id] = event.currentTarget.checked;
-													}
-												}}
-											/>
+										<div class="full">
+											<label class="check">
+												<input
+													type="checkbox"
+													checked={webhookRelayDraft[item.discord_guild_id] ??
+														webhookRelayByGuild[item.discord_guild_id] ??
+														false}
+													aria-describedby="webhook-relay-help"
+													onchange={(event) => {
+														if (item.discord_guild_id) {
+															webhookRelayDraft[item.discord_guild_id] = event.currentTarget.checked;
+														}
+													}}
+												/>
 
-											Relay messages from other webhooks
-										</label>
-										<p class="muted full" id="webhook-relay-help">
-											Other chat bridges can create loops if they relay each other's messages.
-										</p>
+												Relay messages from other webhooks
+											</label>
+											<p class="muted form-note" id="webhook-relay-help">
+												Other chat bridges can create loops if they relay each other's messages.
+											</p>
+										</div>
 									{/if}
 
 									<label class="check full">
