@@ -35,9 +35,11 @@
 		discord_forward_enabled: boolean;
 		discord_receive_enabled: boolean;
 		youtube_live_notifications: boolean;
+		relay_bot_messages?: boolean;
 		runtime_status: {
 			ssn: string;
 			direct_platforms: string[];
+			direct_connections?: string[];
 		};
 	};
 
@@ -87,6 +89,8 @@
 	let workspaces = $state<Workspace[]>([]);
 	let discordGuilds = $state<DiscordGuild[]>([]);
 	let channelsByGuild = $state<Record<string, DiscordChannel[]>>({});
+	let botRelayByGuild = $state<Record<string, boolean>>({});
+	let botRelayDraft = $state<Record<string, boolean>>({});
 
 	function providerName(provider: string): string {
 		if (provider === 'google') {
@@ -113,11 +117,22 @@
 	}
 
 	function activeConnections(item: Workspace): string {
-		const platforms = item.runtime_status.direct_platforms.map(platformName);
-		if (item.discord_enabled) {
-			platforms.push('Discord');
+		const connections =
+			item.runtime_status.direct_connections ?? item.runtime_status.direct_platforms.map(platformName);
+		return connections.join(', ') || 'none';
+	}
+
+	function discordRelayStatus(item: Workspace): string {
+		if (!item.discord_enabled || (!item.discord_forward_enabled && !item.discord_receive_enabled)) {
+			return 'Disabled';
 		}
-		return [...new Set(platforms)].join(', ') || 'none';
+		const channel = discordChannels(item).find(({ id }) => id === item.discord_channel_id);
+		if (!item.discord_channel_id) return 'No channel selected';
+		let direction = 'receiving only';
+		if (item.discord_forward_enabled) {
+			direction = item.discord_receive_enabled ? 'forwarding/receiving' : 'forwarding only';
+		}
+		return `${channel ? '#' + channel.name : 'Selected channel'} (${direction})`;
 	}
 
 	function findIdentity(provider: string): Identity | undefined {
@@ -176,6 +191,13 @@
 
 				if (workspaceResult.status === 'fulfilled') {
 					workspaces = workspaceResult.value.workspaces;
+					botRelayByGuild = {};
+					botRelayDraft = {};
+					for (const item of workspaces) {
+						if (item.discord_guild_id) {
+							botRelayByGuild[item.discord_guild_id] = item.relay_bot_messages ?? false;
+						}
+					}
 					try {
 						await loadWorkspaceChannels(workspaces);
 					} catch (caughtError) {
@@ -230,9 +252,12 @@
 		if (!guildId || channelsByGuild[guildId]) {
 			return;
 		}
-		const data = await request<{ channels: DiscordChannel[] }>(
+		const data = await request<{ channels: DiscordChannel[]; relay_bot_messages?: boolean }>(
 			`/dashboard/api/discord/guilds/${guildId}/channels`
 		);
+		if (data.relay_bot_messages !== undefined) {
+			botRelayByGuild[guildId] = data.relay_bot_messages;
+		}
 		channelsByGuild = {
 			...channelsByGuild,
 			[guildId]: data.channels
@@ -306,10 +331,18 @@
 				throw new Error('Your bridge has not finished loading');
 			}
 
+			const guildId = item.discord_guild_id;
+			const relayBots = guildId ? botRelayDraft[guildId] : undefined;
 			await request(`/dashboard/api/workspaces/${item.id}`, {
 				method: 'PATCH',
-				body: JSON.stringify(item)
+				body: JSON.stringify({ ...item, relay_bot_messages: relayBots })
 			});
+			if (guildId && relayBots !== undefined) {
+				botRelayByGuild[guildId] = relayBots;
+				if (botRelayDraft[guildId] === relayBots) {
+					delete botRelayDraft[guildId];
+				}
+			}
 
 			saved = 'Bridge saved';
 			setTimeout(() => {
@@ -522,9 +555,18 @@
 						<div>
 							<h2>Bridge status</h2>
 
+							<div class="muted"><strong>Discord relay channel:</strong> {discordRelayStatus(item)}</div>
 							<div class="muted">
-								SSN: {item.runtime_status.ssn} · Direct:
-								{activeConnections(item)}
+								<strong>SSN session:</strong> {item.ssn_session_id ? item.ssn_session_id.slice(0, 3) + '••••••' : 'not set'}
+								({item.runtime_status.ssn})
+							</div>
+							<div class="muted">
+								<strong>SSN Platforms:</strong> {item.ssn_session_id ? item.ssn_targets.join(', ') || 'none' : 'none'}
+							</div>
+							<div class="muted"><strong>Direct platforms:</strong> {activeConnections(item)}</div>
+							<div class="muted">
+								<strong>Direct relay message:</strong>
+								<code>{item.relay_template.trim() || '{name}: {message} (from {platform})'}</code>
 							</div>
 						</div>
 
@@ -685,11 +727,11 @@
 								<label class="full">
 									Direct relay message
 
-									<textarea rows="2" bind:value={item.relay_template} required></textarea>
+									<textarea rows="2" bind:value={item.relay_template}></textarea>
 
 									<span class="muted">
 										Available placeholders include {'{name}'},
-										{'{platform}'}, and {'{message}'}.
+										{'{platform}'}, and {'{message}'}. Leave blank to restore the default.
 									</span>
 								</label>
 
@@ -750,6 +792,22 @@
 												Forward messages to Discord
 											</label>
 										</div>
+
+										<label class="check full">
+											<input
+												type="checkbox"
+												checked={botRelayDraft[item.discord_guild_id] ??
+													botRelayByGuild[item.discord_guild_id] ??
+													false}
+												onchange={(event) => {
+													if (item.discord_guild_id) {
+														botRelayDraft[item.discord_guild_id] = event.currentTarget.checked;
+													}
+												}}
+											/>
+
+											Relay messages from other bots
+										</label>
 									{/if}
 
 									<label class="check full">
